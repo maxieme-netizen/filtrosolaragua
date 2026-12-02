@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Filtro de agua - Maximiliano Esteban Maidana</title>
+  <style>
+    :root {
+      --bg: #181c22;
+      --surface: #20252d;
+      --surface-2: #272d37;
+      --line: #343c48;
+      --line-soft: #2c333e;
+      --ink: #eef2f6;
+      --muted: #a6b0be;
+      --amber: #e59a24;
+      --cyan: #2ab7ca;
+      --ok: #25b865;
+      --warn: #e59a24;
+      --crit: #e03e3e;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Inter, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-size: 13px; }
+
+    header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+    }
+    .brand-title { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: 0.4px; color: var(--ink); }
+    .header-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .btn-fin {
+      padding: 5px 11px; border-radius: 3px; border: 1px solid var(--line);
+      background: var(--surface-2); color: var(--ink); font-size: 0.76rem; cursor: pointer;
+    }
+    .btn-fin:hover { border-color: var(--cyan); }
+    .btn-fin.armed { border-color: var(--cyan); color: #9be7f2; }
+    .btn-fin.siren {
+      border-color: var(--crit); background: #3a171b; color: #ffb3b3;
+      animation: pulseCrit 0.65s infinite alternate;
+    }
+    @keyframes pulseCrit { from { opacity: 1; } to { opacity: 0.65; } }
+
+    .creator-box { text-align: right; font-size: 0.8rem; color: var(--muted); line-height: 1.3; }
+    .creator-box strong { color: var(--amber); font-weight: 600; }
+
+    .layout { display: grid; grid-template-columns: 300px 1fr; gap: 12px; padding: 12px; }
+
+    /* Ventanas con bordes finos de 1px */
+    .win {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: 3px; padding: 10px; margin-bottom: 10px;
+    }
+    .win-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 0 0 8px 0; padding-bottom: 5px;
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted);
+    }
+
+    .ctrl { margin-bottom: 7px; }
+    .ctrl label { display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--muted); margin-bottom: 2px; }
+    .ctrl span.v { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type=range] { width: 100%; height: 4px; accent-color: var(--amber); cursor: pointer; background: var(--line); }
+
+    .toggle-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.75rem; color: var(--muted); padding: 5px 7px;
+      border: 1px solid var(--line-soft); border-radius: 3px; background: var(--surface-2); margin-top: 6px;
+    }
+
+    /* KPIs superiores */
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--line); border-top: 2px solid var(--ok);
+      border-radius: 3px; padding: 8px 10px;
+    }
+    .kpi-card.ALERTA { border-top-color: var(--warn); }
+    .kpi-card.CRÍTICO { border-top-color: var(--crit); background: #2c1619; }
+    .kpi-k { font-size: 0.69rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+    .kpi-n { font-size: 1.15rem; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-d { font-size: 0.71rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Estados de riesgo */
+    .risk-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 10px; }
+    .r-box {
+      background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ok);
+      border-radius: 3px; padding: 7px 9px;
+    }
+    .r-box.ALERTA { border-left-color: var(--warn); }
+    .r-box.CRÍTICO { border-left-color: var(--crit); background: #2c1619; }
+    .r-lbl { font-size: 0.68rem; text-transform: uppercase; color: var(--muted); }
+    .r-val { font-size: 0.86rem; font-weight: 600; margin-top: 2px; color: var(--ok); }
+    .r-box.ALERTA .r-val { color: var(--warn); }
+    .r-box.CRÍTICO .r-val { color: var(--crit); }
+    .r-sub { font-size: 0.69rem; color: var(--muted); margin-top: 2px; }
+
+    /* Instrumentación y Bombas */
+    .inst-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 10px; }
+    .i-col {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 8px 9px;
+    }
+    .i-col h3 { margin: 0 0 5px 0; font-size: 0.73rem; color: var(--amber); font-weight: 600; border-bottom: 1px solid var(--line-soft); padding-bottom: 3px; }
+    .i-line { display: flex; justify-content: space-between; font-size: 0.73rem; margin: 2px 0; gap: 4px; }
+    .i-line span:first-child { color: var(--muted); }
+    .i-line span:last-child { color: var(--ink); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .syn-wrap {
+      background: #1c2027; border: 1px solid var(--line); border-radius: 3px;
+      padding: 6px; margin-bottom: 10px; overflow-x: auto;
+    }
+
+    .alarm-list { border: 1px solid var(--line-soft); border-radius: 3px; padding: 6px; background: var(--surface-2); margin-bottom: 8px; }
+    .al-row {
+      padding: 5px 8px; margin-bottom: 4px; border-radius: 2px; font-size: 0.76rem;
+      border-left: 2px solid var(--ok); background: #1a2922; color: #c4f3d8;
+    }
+    .al-row.ALERTA { border-left-color: var(--warn); background: #2c2416; color: #fae3ab; }
+    .al-row.CRÍTICO { border-left-color: var(--crit); background: #33171b; color: #ffc2c2; }
+
+    .tbl { width: 100%; border-collapse: collapse; font-size: 0.73rem; }
+    .tbl th, .tbl td { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; }
+    .tbl th { color: var(--muted); font-size: 0.68rem; text-transform: uppercase; }
+    .tag-s { padding: 1px 5px; border-radius: 2px; font-weight: 600; font-size: 0.68rem; }
+    .tag-s.ALERTA { background: #332714; color: var(--warn); border: 1px solid #695022; }
+    .tag-s.CRÍTICO { background: #38161a; color: var(--crit); border: 1px solid #78232d; }
+
+    @keyframes flowLine { to { stroke-dashoffset: -24; } }
+    .flow-anim { stroke-dasharray: 8 4; animation: flowLine 0.9s linear infinite; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1 class="brand-title">Filtro de agua</h1>
+    <div id="conn_status" style="font-size:0.7rem; color:var(--muted);">Consola operativa · Gris técnico</div>
+  </div>
+
+  <div class="header-controls">
+    <button class="btn-fin" id="btn_sirena" onclick="toggleSirena()">🔇 Sirena Roja (tu tu tu)</button>
+    <button class="btn-fin" onclick="limpiarHistorial()">Limpiar Historial</button>
+    <div class="creator-box">
+      Creado por <strong>Maximiliano Esteban Maidana</strong><br/>
+      <span style="font-size:0.7rem;">Sistema Solar–Vacío</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- COLUMNA IZQUIERDA: VARIABLES DE PROCESO -->
+  <div>
+    <div class="win">
+      <div class="win-head"><span>Ingreso, Lodos y Solar</span><span style="color:var(--amber);">ETAPA 0–1</span></div>
+      <div class="ctrl"><label>Caudal Ingreso (FI-01) <span class="v" id="l_caudal">2740 L/h</span></label><input type="range" id="caudal_in_lh" min="600" max="5200" step="50" value="2740"></div>
+      <div class="ctrl"><label>Presión Línea (PI-01) <span class="v" id="l_presion">3.5 bar</span></label><input type="range" id="presion_linea_bar" min="1.0" max="8.5" step="0.1" value="3.5"></div>
+      <div class="ctrl"><label>Setpoint PSV-01 <span class="v" id="l_psv">5.5 bar</span></label><input type="range" id="setpoint_alivio_bar" min="2.5" max="8.0" step="0.1" value="5.5"></div>
+      <div class="ctrl"><label>Temp. Agua Pozo (TI-01) <span class="v" id="l_temp">20.0 °C</span></label><input type="range" id="temp_in_c" min="5.0" max="45.0" step="0.5" value="20.0"></div>
+      <div class="ctrl"><label>Sólidos / Lodos (SST) <span class="v" id="l_sst">650 mg/L</span></label><input type="range" id="solidos_sst_mgl" min="100" max="2500" step="50" value="650"></div>
+      <div class="ctrl"><label>Hidrocarburos <span class="v" id="l_aceite">800 mg/L</span></label><input type="range" id="aceite_in_mgl" min="50" max="2500" step="50" value="800"></div>
+      <div class="ctrl"><label>Salinidad (STD) <span class="v" id="l_sal">45000 mg/L</span></label><input type="range" id="salinidad_in_mgl" min="10000" max="120000" step="1000" value="45000"></div>
+      <div class="ctrl"><label>Nivel Tanque Choque <span class="v" id="l_niv0">55 %</span></label><input type="range" id="nivel_tanque_choque_pct" min="15" max="100" step="5" value="55"></div>
+      <div class="ctrl"><label>Purga Lodos <span class="v" id="l_purga">50 %</span></label><input type="range" id="apertura_purga_lodos" min="10" max="100" step="5" value="50"></div>
+      <div class="ctrl"><label>Radiación Solar <span class="v" id="l_rad">800 W/m²</span></label><input type="range" id="radiacion_wm2" min="150" max="1050" step="25" value="800"></div>
+    </div>
+
+    <div class="win">
+      <div class="win-head"><span>Vacío, Cortes y Bypass</span><span style="color:var(--cyan);">ETAPA 2–3</span></div>
+      <div class="ctrl"><label>Presión Vacío <span class="v" id="l_vacio">250 mbar</span></label><input type="range" id="presion_vacio_mbar" min="120" max="480" step="10" value="250"></div>
+      <div class="ctrl"><label>Purga Salmuera <span class="v" id="l_psalm">50 %</span></label><input type="range" id="purga_salmuera_pct" min="10" max="100" step="5" value="50"></div>
+      <div class="ctrl"><label>Corte Ingreso (XV-01) <span class="v" id="l_xv1">100 %</span></label><input type="range" id="llave_corte_ingreso_pct" min="0" max="100" step="5" value="100"></div>
+      <div class="ctrl"><label>Bypass Solar 100m <span class="v" id="l_bps_sol">0 %</span></label><input type="range" id="bypass_solar_pct" min="0" max="100" step="5" value="0"></div>
+      <div class="ctrl"><label>Bypass Filtros <span class="v" id="l_bps_flt">0 %</span></label><input type="range" id="bypass_filtros_pct" min="0" max="100" step="5" value="0"></div>
+      <div class="ctrl"><label>Bypass Vacío <span class="v" id="l_bps_vac">0 %</span></label><input type="range" id="bypass_vacio_pct" min="0" max="100" step="5" value="0"></div>
+      <div class="toggle-row">
+        <span>Alivio Vacío (&lt;180 mbar)</span>
+        <input type="checkbox" id="alivio_vacio_habilitado" checked>
+      </div>
+    </div>
+  </div>
+
+  <!-- COLUMNA DERECHA: KPI, RIESGOS, INSTRUMENTOS, SINÓPTICO Y ALARMAS -->
+  <div>
+    <div class="kpi-row">
+      <div class="kpi-card" id="kpi_b_act">
+        <div class="kpi-k">Alarmas Activas</div>
+        <div class="kpi-n" id="kpi_n_act">0</div>
+        <div class="kpi-d" id="kpi_d_act">Sirena apagada</div>
+      </div>
+      <div class="kpi-card ALERTA">
+        <div class="kpi-k">Historial Registrado (KPI)</div>
+        <div class="kpi-n" id="kpi_n_hist">0</div>
+        <div class="kpi-d" id="kpi_d_hist">0 Rojas · 0 Alertas</div>
+      </div>
+      <div class="kpi-card" id="kpi_b_sev">
+        <div class="kpi-k">Estado de Pantalla</div>
+        <div class="kpi-n" id="kpi_n_sev">NORMAL</div>
+        <div class="kpi-d" id="kpi_d_sev">Sin condición roja</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-k">Último Evento en Historial</div>
+        <div class="kpi-n" id="kpi_n_ult" style="font-size:1rem;">--:--:--</div>
+        <div class="kpi-d" id="kpi_d_ult">Sin eventos</div>
+      </div>
+    </div>
+
+    <div class="risk-row">
+      <div class="r-box" id="rk_seguridad"><div class="r-lbl">Seguridad</div><div class="r-val" id="rk_seguridad_t">NORMAL</div><div class="r-sub" id="rk_seguridad_s">-</div></div>
+      <div class="r-box" id="rk_temperatura"><div class="r-lbl">Temperatura</div><div class="r-val" id="rk_temperatura_t">NORMAL</div><div class="r-sub" id="rk_temperatura_s">-</div></div>
+      <div class="r-box" id="rk_obstruccion"><div class="r-lbl">Obstrucción</div><div class="r-val" id="rk_obstruccion_t">NORMAL</div><div class="r-sub" id="rk_obstruccion_s">-</div></div>
+      <div class="r-box" id="rk_rebalse"><div class="r-lbl">Rebalse</div><div class="r-val" id="rk_rebalse_t">NORMAL</div><div class="r-sub" id="rk_rebalse_s">-</div></div>
+      <div class="r-box" id="rk_vacio"><div class="r-lbl">Etapa Vacío</div><div class="r-val" id="rk_vacio_t">NORMAL</div><div class="r-sub" id="rk_vacio_s">-</div></div>
+    </div>
+
+    <div class="inst-row">
+      <div class="i-col">
+        <h3>1. Ingreso + PSV-01</h3>
+        <div class="i-line"><span>PI-01 / PI-02</span><span id="i_pi">-</span></div>
+        <div class="i-line"><span>PSV-01</span><span id="i_psv">-</span></div>
+        <div class="i-line"><span>Purga / SST</span><span id="i_p0">-</span></div>
+      </div>
+      <div class="i-col">
+        <h3>2. Línea 100m + Byp</h3>
+        <div class="i-line"><span>25m / 50m</span><span id="i_tmid">-</span></div>
+        <div class="i-line"><span>100m / Mezcla</span><span id="i_t100">-</span></div>
+        <div class="i-line"><span>ΔP100 / Byp</span><span id="i_dp100">-</span></div>
+      </div>
+      <div class="i-col">
+        <h3>3. Filtros + Byp</h3>
+        <div class="i-line"><span>ΔP Filtros</span><span id="i_dpflt">-</span></div>
+        <div class="i-line"><span>Byp Filtros</span><span id="i_bpsflt">-</span></div>
+        <div class="i-line"><span>Fracking</span><span id="i_frack">-</span></div>
+      </div>
+      <div class="i-col">
+        <h3>4. Vacío + Alivio/Byp</h3>
+        <div class="i-line"><span>Vac / T_eb</span><span id="i_vac">-</span></div>
+        <div class="i-line"><span>Alivio / Byp</span><span id="i_alv">-</span></div>
+        <div class="i-line"><span>Dest / Salm</span><span id="i_fin">-</span></div>
+      </div>
+      <div class="i-col">
+        <h3>5. Bombas (kW)</h3>
+        <div class="i-line"><span>B-01 / B-02</span><span id="i_b12">-</span></div>
+        <div class="i-line"><span>B-03 / B-04</span><span id="i_b34">-</span></div>
+        <div class="i-line"><span>Consumo Total</span><span id="i_btot" style="color:var(--amber);">-</span></div>
+      </div>
+    </div>
+
+    <div class="syn-wrap">
+      <svg viewBox="0 0 1020 315" width="100%" height="295">
+        <rect x="0" y="0" width="1020" height="315" fill="#1c2027" />
+
+        <line x1="10" y1="102" x2="105" y2="102" stroke="#7c4714" stroke-width="8" />
+        <line x1="10" y1="102" x2="105" y2="102" stroke="#e59a24" stroke-width="2.5" class="flow-anim" />
+        <text x="10" y="72" fill="#e59a24" font-size="9" font-weight="600">INGRESO (XV-01)</text>
+        <text id="s_in" x="10" y="86" fill="#eef2f6" font-size="9">-</text>
+
+        <circle cx="46" cy="124" r="12" fill="#272d37" stroke="#2ab7ca" stroke-width="1.5" />
+        <text x="37" y="127" fill="#9be7f2" font-size="7.5" font-weight="600">B-01</text>
+        <text id="s_b01" x="29" y="147" fill="#a6b0be" font-size="7.5">-</text>
+
+        <line x1="78" y1="102" x2="78" y2="52" stroke="#e03e3e" stroke-width="2" stroke-dasharray="4 2" />
+        <rect x="52" y="24" width="54" height="25" rx="2" fill="#2c1619" stroke="#e03e3e" stroke-width="1" />
+        <text x="58" y="35" fill="#ffc2c2" font-size="7.5" font-weight="600">PSV-01</text>
+        <text id="s_psv" x="58" y="45" fill="#ff9c9c" font-size="7.5">-</text>
+
+        <rect x="105" y="64" width="104" height="130" rx="3" fill="#272d37" stroke="#475569" stroke-width="1" />
+        <rect x="106" y="108" width="102" height="85" fill="#47260e" opacity="0.85" />
+        <line x1="142" y1="76" x2="122" y2="128" stroke="#2ab7ca" stroke-width="3.5" />
+        <text x="148" y="89" fill="#9be7f2" font-size="7.5" font-weight="600">PLACA</text>
+        <text x="148" y="99" fill="#9be7f2" font-size="7.5" font-weight="600">CHOQUE</text>
+        <polygon points="105,194 209,194 157,232" fill="#47260e" stroke="#475569" stroke-width="1" />
+        <line x1="157" y1="232" x2="157" y2="272" stroke="#7c4714" stroke-width="5" />
+        <rect x="115" y="272" width="84" height="26" rx="2" fill="#291d12" stroke="#8a521b" stroke-width="1" />
+        <text id="s_purga" x="120" y="289" fill="#e59a24" font-size="7.5">-</text>
+
+        <line x1="209" y1="134" x2="255" y2="134" stroke="#2574a9" stroke-width="6" />
+        <circle cx="232" cy="134" r="10" fill="#272d37" stroke="#2ab7ca" stroke-width="1.5" />
+        <text x="223" y="137" fill="#9be7f2" font-size="7" font-weight="600">B-02</text>
+        <text id="s_b02" x="215" y="156" fill="#a6b0be" font-size="7.5">-</text>
+
+        <polyline points="255,134 255,60 495,60 495,134" fill="none" stroke="#2ab7ca" stroke-width="1.8" stroke-dasharray="5 3" />
+        <text id="s_bps_sol" x="325" y="53" fill="#9be7f2" font-size="7.5">-</text>
+
+        <polygon points="255,154 495,136 495,162 255,180" fill="#1b2c44" stroke="#2ab7ca" stroke-width="1" />
+        <line x1="255" y1="145" x2="495" y2="127" stroke="#e59a24" stroke-width="8" />
+        <line x1="255" y1="145" x2="495" y2="127" stroke="#fde047" stroke-width="2" class="flow-anim" />
+        <text x="275" y="198" fill="#eef2f6" font-size="8.5" font-weight="600">SOLAR 100m · <tspan id="s_t100">-</tspan></text>
+        <text id="s_dp100" x="275" y="211" fill="#e59a24" font-size="7.5">-</text>
+
+        <line x1="495" y1="134" x2="540" y2="134" stroke="#2574a9" stroke-width="6" />
+        <polyline points="518,134 518,72 652,72 652,134" fill="none" stroke="#2ab7ca" stroke-width="1.8" stroke-dasharray="5 3" />
+        <text id="s_bps_flt" x="542" y="65" fill="#9be7f2" font-size="7.5">-</text>
+
+        <rect x="540" y="86" width="46" height="106" rx="4" fill="#272d37" stroke="#2ab7ca" stroke-width="1" />
+        <rect x="594" y="86" width="46" height="106" rx="4" fill="#272d37" stroke="#2ab7ca" stroke-width="1" />
+        <text x="542" y="206" fill="#a6b0be" font-size="7.5">FILTROS <tspan id="s_dpflt">-</tspan></text>
+
+        <polyline points="640,156 682,156 682,258 720,258" fill="none" stroke="#2ab7ca" stroke-width="4.5" />
+        <rect x="720" y="239" width="122" height="36" rx="3" fill="#182c3d" stroke="#2ab7ca" stroke-width="1" />
+        <text x="728" y="254" fill="#eef2f6" font-size="7.5" font-weight="600">REÚSO FRACKING</text>
+        <text id="s_frack" x="728" y="268" fill="#9be7f2" font-size="8.5">-</text>
+
+        <polyline points="640,118 728,118 728,70 756,70" fill="none" stroke="#e59a24" stroke-width="4.5" />
+        <circle cx="705" cy="118" r="9" fill="#272d37" stroke="#e59a24" stroke-width="1.5" />
+        <text x="696" y="121" fill="#fae3ab" font-size="7" font-weight="600">B-03</text>
+        <text id="s_b03" x="688" y="138" fill="#a6b0be" font-size="7">-</text>
+
+        <line x1="728" y1="118" x2="728" y2="258" stroke="#8b6eff" stroke-width="1.5" stroke-dasharray="4 3" />
+        <text id="s_bps_vac" x="645" y="176" fill="#d4c9ff" font-size="7.5">-</text>
+
+        <rect x="756" y="34" width="78" height="112" rx="6" fill="#272d37" stroke="#8b6eff" stroke-width="1" />
+        <text x="754" y="24" fill="#eef2f6" font-size="8.5" font-weight="600">VACÍO (ETAPA 3)</text>
+        <text id="s_vac_p" x="762" y="52" fill="#d4c9ff" font-size="7.5">-</text>
+        <text id="s_vac_t" x="762" y="66" fill="#e6e0ff" font-size="7.5">-</text>
+        <text id="s_alv_vac" x="762" y="80" fill="#9ef0c0" font-size="7.5">-</text>
+
+        <circle cx="856" cy="54" r="11" fill="#272d37" stroke="#8b6eff" stroke-width="1.5" />
+        <text x="847" y="57" fill="#e6e0ff" font-size="7" font-weight="600">B-04</text>
+        <text id="s_b04" x="840" y="76" fill="#a6b0be" font-size="7">-</text>
+
+        <line x1="780" y1="146" x2="780" y2="220" stroke="#64748b" stroke-width="4" />
+        <line x1="808" y1="146" x2="808" y2="220" stroke="#25b865" stroke-width="4" />
+        <text id="s_pierna" x="712" y="204" fill="#a6b0be" font-size="7.5">-</text>
+
+        <rect x="866" y="138" width="136" height="48" rx="3" fill="#172e23" stroke="#25b865" stroke-width="1" />
+        <polyline points="808,168 866,168" fill="none" stroke="#25b865" stroke-width="4" class="flow-anim" />
+        <text x="874" y="155" fill="#c4f3d8" font-size="7.5" font-weight="600">DESTILADO (&lt;25 ppm)</text>
+        <text id="s_dest" x="874" y="172" fill="#25b865" font-size="9" font-weight="600">-</text>
+
+        <rect x="866" y="206" width="136" height="48" rx="3" fill="#302614" stroke="#e59a24" stroke-width="1" />
+        <polyline points="780,220 866,220" fill="none" stroke="#e59a24" stroke-width="4" />
+        <text x="874" y="222" fill="#fae3ab" font-size="7.5" font-weight="600">SALMUERA RECHAZO</text>
+        <text id="s_salm" x="874" y="239" fill="#e59a24" font-size="8.5">-</text>
+      </svg>
+    </div>
+
+    <div class="win">
+      <div class="win-head"><span>Alarmas Activas</span><span id="al_badge" style="color:var(--ok);">NORMAL</span></div>
+      <div id="alarmas_box" class="alarm-list"></div>
+
+      <div class="win-head" style="margin-top:8px;"><span>Historial de Alarmas (KPI)</span><span style="color:var(--muted);">REGISTRO DE TURNO</span></div>
+      <div style="max-height:155px; overflow-y:auto;">
+        <table class="tbl">
+          <thead>
+            <tr><th>Hora</th><th>Nivel</th><th>Área</th><th>Detalle</th></tr>
+          </thead>
+          <tbody id="hist_tbody">
+            <tr><td colspan="4" style="color:var(--muted);">Sin alarmas registradas.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const sliderIds = [
+    "caudal_in_lh", "presion_linea_bar", "setpoint_alivio_bar", "temp_in_c",
+    "solidos_sst_mgl", "aceite_in_mgl", "salinidad_in_mgl", "nivel_tanque_choque_pct",
+    "apertura_purga_lodos", "radiacion_wm2", "presion_vacio_mbar", "purga_salmuera_pct",
+    "llave_corte_ingreso_pct", "bypass_solar_pct", "bypass_filtros_pct", "bypass_vacio_pct"
+  ];
+
+  // --- SIRENA "TU TU TU TU" SOLO CUANDO HAY CONDICIÓN ROJA (CRÍTICO) ---
+  let audioCtx = null;
+  let sirenaHabilitada = false;
+  let hayRojoEnPantalla = false;
+
+  function emitirTuTuTuRojo() {
+    if (!sirenaHabilitada || !hayRojoEnPantalla) return;
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const t0 = audioCtx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(980, t0 + i * 0.14);
+      gain.gain.setValueAtTime(0.001, t0 + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + i * 0.14 + 0.10);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t0 + i * 0.14);
+      osc.stop(t0 + i * 0.14 + 0.11);
+    }
+  }
+
+  setInterval(() => {
+    const btn = document.getElementById("btn_sirena");
+    if (sirenaHabilitada && hayRojoEnPantalla) {
+      btn.classList.add("siren");
+      btn.classList.remove("armed");
+      emitirTuTuTuRojo();
+    } else {
+      btn.classList.remove("siren");
+      btn.classList.toggle("armed", sirenaHabilitada);
+    }
+  }, 1350);
+
+  function toggleSirena() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    sirenaHabilitada = !sirenaHabilitada;
+    const btn = document.getElementById("btn_sirena");
+    btn.textContent = sirenaHabilitada ? "🔔 Sirena Roja Armada" : "🔇 Sirena Roja (tu tu tu)";
+    btn.classList.toggle("armed", sirenaHabilitada);
+    if (sirenaHabilitada && hayRojoEnPantalla) emitirTuTuTuRojo();
+  }
+
+  // --- HISTORIAL EN KPI ---
+  let historial = [];
+  let activasPrevias = new Set();
+
+  function actualizarHistorial(alarmas) {
+    const actuales = new Set(alarmas.map(a => `${a.nivel}|${a.area}|${a.msg}`));
+    alarmas.forEach(a => {
+      const key = `${a.nivel}|${a.area}|${a.msg}`;
+      if (!activasPrevias.has(key)) {
+        const hora = new Date().toTimeString().split(" ")[0];
+        historial.unshift({ hora, nivel: a.nivel, area: a.area, msg: a.msg });
+      }
+    });
+    activasPrevias = actuales;
+
+    const total = historial.length;
+    const rojas = historial.filter(x => x.nivel === "CRÍTICO").length;
+    const alertas = historial.filter(x => x.nivel === "ALERTA").length;
+
+    document.getElementById("kpi_n_hist").textContent = total;
+    document.getElementById("kpi_d_hist").textContent = `${rojas} Rojas · ${alertas} Alertas`;
+
+    const tbody = document.getElementById("hist_tbody");
+    if (total === 0) {
+      document.getElementById("kpi_n_ult").textContent = "--:--:--";
+      document.getElementById("kpi_d_ult").textContent = "Sin eventos";
+      tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">Sin alarmas registradas.</td></tr>`;
+      return;
+    }
+    document.getElementById("kpi_n_ult").textContent = historial[0].hora;
+    document.getElementById("kpi_d_ult").textContent = historial[0].msg;
+    tbody.innerHTML = historial.slice(0, 35).map(item => `
+      <tr>
+        <td>${item.hora}</td>
+        <td><span class="tag-s ${item.nivel}">${item.nivel}</span></td>
+        <td>${item.area}</td>
+        <td>${item.msg}</td>
+      </tr>
+    `).join("");
+  }
+
+  function limpiarHistorial() {
+    historial = [];
+    activasPrevias.clear();
+    actualizarHistorial([]);
+  }
+
+  function calcularLocal(p) {
+    const rho = 1030.0, cp = 4.02, patm = 965.0;
+    const factorCorte = Math.max(0.0, Math.min(1.0, p.llave_corte_ingreso_pct / 100.0));
+    const caudalEfectivo = p.caudal_in_lh * factorCorte;
+
+    const bSolar = Math.max(0.0, Math.min(1.0, p.bypass_solar_pct / 100.0));
+    const bFiltros = Math.max(0.0, Math.min(1.0, p.bypass_filtros_pct / 100.0));
+    const bVacio = Math.max(0.0, Math.min(1.0, p.bypass_vacio_pct / 100.0));
+
+    const alivioPresionAbierto = p.presion_linea_bar > p.setpoint_alivio_bar;
+    const caudalAlivio = alivioPresionAbierto ? (p.presion_linea_bar - p.setpoint_alivio_bar) * 180.0 : 0.0;
+    const presionOp = alivioPresionAbierto ? Math.min(p.presion_linea_bar, p.setpoint_alivio_bar + 0.15) : p.presion_linea_bar;
+    const caudalAChoque = Math.max(0.0, caudalEfectivo - caudalAlivio);
+
+    const presionPostPlaca = +(Math.min(presionOp, 0.35 + (caudalAChoque / 5000.0) * 0.45)).toFixed(2);
+    const efChoque = 0.60 + (p.apertura_purga_lodos / 100.0) * 0.25;
+    const lodosKgh = +((caudalAChoque * p.solidos_sst_mgl / 1e6) * efChoque).toFixed(2);
+    const purgaLh = +((caudalAChoque * 0.006) * (0.5 + p.apertura_purga_lodos / 100.0)).toFixed(1);
+    const caudalPostChoque = +(Math.max(0.0, caudalAChoque - purgaLh)).toFixed(1);
+    const sstPostChoque = +(p.solidos_sst_mgl * (1.0 - efChoque)).toFixed(1);
+
+    const caudalBypSolar = +(caudalPostChoque * bSolar).toFixed(1);
+    const caudalSolar = +(Math.max(0.0, caudalPostChoque - caudalBypSolar)).toFixed(1);
+
+    const qUtilKw = caudalSolar > 5.0 ? 140.0 * (p.radiacion_wm2 / 1000.0) * 0.62 : 0.0;
+    const masaKgh = Math.max(1.0, (caudalSolar / 1000.0) * rho);
+    const deltaT1 = caudalSolar > 5.0 ? (qUtilKw * 3600.0) / (masaKgh * cp) : 0.0;
+    const t25 = +(p.temp_in_c + deltaT1 * 0.28).toFixed(1);
+    const t50 = +(p.temp_in_c + deltaT1 * 0.58).toFixed(1);
+    const t100 = +(Math.min(92.0, p.temp_in_c + deltaT1)).toFixed(1);
+    const tempMezclaSolar = +(((caudalSolar * t100) + (caudalBypSolar * p.temp_in_c)) / Math.max(1.0, caudalPostChoque)).toFixed(1);
+
+    const factorObs = (sstPostChoque / 1000.0) * 0.6 + Math.max(0.0, (t100 - 48.0) / 35.0);
+    const cargaSolar = caudalSolar / 2740.0;
+    const dp100 = +(Math.max(0.02, (0.12 + Math.pow(cargaSolar, 1.8) * 0.15 + factorObs * 0.55) * (1.0 - 0.35 * bSolar))).toFixed(2);
+    const trhMin = caudalSolar > 10.0 ? +((3230.0 / caudalSolar) * 60.0).toFixed(1) : 0.0;
+    const efSkim = t100 >= 38.0 ? 0.92 : 0.65;
+    const aceiteRec = +((caudalSolar * p.aceite_in_mgl / 1e6) * efSkim).toFixed(2);
+
+    const caudalBypFlt = +(caudalPostChoque * bFiltros).toFixed(1);
+    const caudalAFlt = +(Math.max(0.0, caudalPostChoque - caudalBypFlt - aceiteRec)).toFixed(1);
+    const caudalFlt = +(Math.max(0.0, caudalAFlt * 0.996 + caudalBypFlt)).toFixed(1);
+    const sstFlt = +(((caudalAFlt * sstPostChoque * 0.03) + (caudalBypFlt * sstPostChoque)) / Math.max(1.0, caudalFlt)).toFixed(1);
+    const cargaFlt = caudalAFlt / 2700.0;
+    const dpFlt = +(Math.max(0.02, (0.22 + cargaFlt * 0.25 + (sstPostChoque / 800.0) * 0.45) * (1.0 - 0.4 * bFiltros))).toFixed(2);
+
+    const alivioVacioActivo = p.alivio_vacio_habilitado && p.presion_vacio_mbar < 180.0;
+    const vacioEf = alivioVacioActivo ? Math.max(180.0, p.presion_vacio_mbar) : p.presion_vacio_mbar;
+
+    const mmhg = Math.max(50.0, vacioEf * 0.750062);
+    const tSat = (1730.63 / (8.07131 - Math.log10(mmhg))) - 233.426;
+    const tEbull = +(tSat + (p.salinidad_in_mgl / 45000.0) * 0.8).toFixed(1);
+    const piernaM = +((Math.max(0.0, (patm - vacioEf) * 100.0) / 9810.0) + 1.20).toFixed(2);
+
+    const alimPosible = Math.min(1000.0, caudalFlt * 0.38);
+    const caudalBypVac = +(alimPosible * bVacio).toFixed(1);
+    const alimVacio = +(Math.max(0.0, alimPosible - caudalBypVac)).toFixed(1);
+    const aguaFracking = +(Math.max(0.0, caudalFlt - alimPosible)).toFixed(1);
+
+    const recVacio = alimVacio > 5.0 ? 0.50 * Math.min(1.0, p.radiacion_wm2 / 750.0) : 0.0;
+    const destilado = +(alimVacio * recVacio).toFixed(1);
+    const salmuera = +(Math.max(0.0, alimVacio - destilado)).toFixed(1);
+    const salSalmuera = Math.round(p.salinidad_in_mgl / Math.max(0.2, 1.0 - recVacio));
+
+    const factorPurga = 0.5 + (p.purga_salmuera_pct / 100.0);
+    const nivelFlash = +(Math.min(100.0, Math.max(10.0, 22.0 + (alimVacio / 1000.0) * 32.0 / factorPurga))).toFixed(1);
+    const nivelPulmon = +(Math.min(100.0, Math.max(10.0, 18.0 + (salmuera / 800.0) * 35.0))).toFixed(1);
+
+    const b1Kw = factorCorte > 0 ? +(3.0 * Math.max(0.2, caudalAChoque / 2740.0) * factorCorte).toFixed(2) : 0.0;
+    const b2Kw = caudalPostChoque > 5 ? +(2.2 * Math.max(0.2, caudalPostChoque / 2740.0)).toFixed(2) : 0.0;
+    const b3Kw = alimVacio > 5 ? +(4.5 * Math.max(0.25, alimVacio / 1000.0)).toFixed(2) : 0.0;
+    const b4Kw = alimVacio > 5 ? +(2.2 * ((patm - vacioEf) / 715.0)).toFixed(2) : 0.0;
+    const bTotKw = +(b1Kw + b2Kw + b3Kw + b4Kw).toFixed(2);
+
+    const faltaFlasheo = (alimVacio > 5.0) && (t100 < (tEbull - 2.0));
+    const est = (crit, al) => crit ? "CRÍTICO" : (al ? "ALERTA" : "NORMAL");
+    const riesgos = {
+      seguridad: est(p.presion_linea_bar > 6.5 || (p.presion_vacio_mbar < 130 && !p.alivio_vacio_habilitado), alivioPresionAbierto || alivioVacioActivo || p.presion_linea_bar > 5.0 || (p.aceite_in_mgl > 1800 && vacioEf < 200)),
+      temperatura: est(t100 > 68.0 || (t100 < 25.0 && caudalSolar > 5.0), t100 > 50.0 || (t100 < 38.0 && caudalSolar > 5.0)),
+      obstruccion: est(dp100 > 0.75 || dpFlt > 0.85 || (sstPostChoque > 900 && p.apertura_purga_lodos < 35 && bFiltros < 0.3), dp100 > 0.45 || dpFlt > 0.55 || sstPostChoque > 550),
+      rebalse: est(p.nivel_tanque_choque_pct > 90 || nivelFlash > 92 || nivelPulmon > 92 || piernaM > 9.5, p.nivel_tanque_choque_pct > 75 || nivelFlash > 78 || nivelPulmon > 78 || piernaM > 8.7),
+      vacio: est((p.presion_vacio_mbar < 130 && !p.alivio_vacio_habilitado) || piernaM > 9.5 || nivelFlash > 95, faltaFlasheo || vacioEf > 360 || piernaM > 8.7 || alivioVacioActivo)
+    };
+
+    const alarmas = [];
+    if (alivioPresionAbierto) alarmas.push({ area: "SEGURIDAD", nivel: "ALERTA", msg: `PSV-01 abierta (${p.presion_linea_bar} bar > ${p.setpoint_alivio_bar} bar): descarga ${caudalAlivio.toFixed(0)} L/h.` });
+    if (alivioVacioActivo) alarmas.push({ area: "VACÍO", nivel: "ALERTA", msg: `Alivio de vacío activo (${p.presion_vacio_mbar} mbar limitado a ${vacioEf} mbar).` });
+    if (riesgos.seguridad !== "NORMAL" && !alivioPresionAbierto && !alivioVacioActivo) alarmas.push({ area: "SEGURIDAD", nivel: riesgos.seguridad, msg: `Presión ${p.presion_linea_bar} bar / Vacío ${vacioEf} mbar fuera de rango seguro.` });
+    if (riesgos.temperatura !== "NORMAL") alarmas.push({ area: "TEMPERATURA", nivel: riesgos.temperatura, msg: `Perfil solar 25m/50m/100m: ${t25}°C / ${t50}°C / ${t100}°C (Mezcla ${tempMezclaSolar}°C).` });
+    if (riesgos.obstruccion !== "NORMAL") alarmas.push({ area: "OBSTRUCCIÓN", nivel: riesgos.obstruccion, msg: `ΔP 100m ${dp100} bar / ΔP Filtros ${dpFlt} bar / SST ${sstPostChoque} ppm.` });
+    if (riesgos.rebalse !== "NORMAL") alarmas.push({ area: "REBALSE", nivel: riesgos.rebalse, msg: `Nivel choque ${p.nivel_tanque_choque_pct}% / Flash ${nivelFlash}% / Pulmón ${nivelPulmon}% / Col ${piernaM} m.` });
+    if (riesgos.vacio !== "NORMAL" && !alivioVacioActivo) alarmas.push({ area: "VACÍO", nivel: riesgos.vacio, msg: `Vacío ${vacioEf} mbar (T_eb ${tEbull}°C vs TI-100m ${t100}°C) / Columna ${piernaM} m.` });
+
+    const hayRojo = alarmas.some(a => a.nivel === "CRÍTICO") || Object.values(riesgos).some(v => v === "CRÍTICO");
+    const sevMax = hayRojo ? "CRÍTICO" : (alarmas.length ? "ALERTA" : "NORMAL");
+
+    return {
+      bombas: { B01_carga_kw: b1Kw, B02_solar_kw: b2Kw, B03_recirc_vacio_kw: b3Kw, B04_vacio_kw: b4Kw, total_kw: bTotKw },
+      valvulas_bypass: {
+        caudal_alivio_lh: +caudalAlivio.toFixed(1),
+        alivio_presion_abierto: alivioPresionAbierto,
+        alivio_vacio_activo: alivioVacioActivo,
+        caudal_bypass_solar_lh: caudalBypSolar,
+        caudal_bypass_filtros_lh: caudalBypFlt,
+        caudal_bypass_vacio_lh: caudalBypVac,
+        temp_mezcla_solar_c: tempMezclaSolar
+      },
+      instrumentos: {
+        inicio_etapa0: { FI_01_lh: +caudalEfectivo.toFixed(1), PI_01_bar: presionOp, PI_02_post_placa_bar: presionPostPlaca, TI_01_c: p.temp_in_c, LI_01_pct: p.nivel_tanque_choque_pct, lodos_purgados_kgh: lodosKgh, caudal_purga_lh: purgaLh, sst_salida_mgl: sstPostChoque, caudal_salida_lh: caudalPostChoque },
+        linea_100m_etapa1: { TI_25m_c: t25, TI_50m_c: t50, TI_100m_c: t100, DPT_100m_bar: dp100, FI_100m_lh: caudalSolar, trh_min: trhMin, potencia_solar_kw: +qUtilKw.toFixed(1), aceite_recuperado_lh: aceiteRec },
+        intermedio_etapa2: { FI_02_lh: caudalFlt, DPT_filtros_bar: dpFlt, sst_final_mgl: sstFlt, agua_fracking_lh: aguaFracking },
+        final_vacio_etapa3: { VAC_abs_mbar: vacioEf, TI_ebull_c: tEbull, LI_flash_pct: nivelFlash, LI_pulmon_pct: nivelPulmon, LI_pierna_m: piernaM, FI_destilado_lh: destilado, FI_salmuera_lh: salmuera, salinidad_salmuera_mgl: salSalmuera }
+      },
+      riesgos,
+      alarmas,
+      alarmas_activas_count: alarmas.length,
+      severidad_maxima: sevMax,
+      sonido_alerta: hayRojo
+    };
+  }
+
+  function renderizar(data, p) {
+    const e0 = data.instrumentos.inicio_etapa0;
+    const e1 = data.instrumentos.linea_100m_etapa1;
+    const e2 = data.instrumentos.intermedio_etapa2;
+    const e3 = data.instrumentos.final_vacio_etapa3;
+    const b = data.bombas;
+    const vb = data.valvulas_bypass;
+    const r = data.riesgos;
+
+    hayRojoEnPantalla = Boolean(data.sonido_alerta);
+
+    const bAct = document.getElementById("kpi_b_act");
+    const bSev = document.getElementById("kpi_b_sev");
+    document.getElementById("kpi_n_act").textContent = data.alarmas_activas_count;
+    document.getElementById("kpi_d_act").textContent = hayRojoEnPantalla
+      ? (sirenaHabilitada ? "ROJO ACTIVO · Sirena sonando" : "ROJO ACTIVO · Armar sirena")
+      : (data.alarmas_activas_count > 0 ? "Alerta preventiva · Sin rojo" : "Operación estable");
+    bAct.className = "kpi-card " + data.severidad_maxima;
+
+    document.getElementById("kpi_n_sev").textContent = data.severidad_maxima;
+    document.getElementById("kpi_d_sev").textContent = hayRojoEnPantalla ? "Corregir condición crítica" : "Sin condición roja";
+    bSev.className = "kpi-card " + data.severidad_maxima;
+
+    const alBadge = document.getElementById("al_badge");
+    alBadge.textContent = data.severidad_maxima;
+    alBadge.style.color = hayRojoEnPantalla ? "var(--crit)" : (data.severidad_maxima === "ALERTA" ? "var(--warn)" : "var(--ok)");
+
+    const setRisk = (key, det) => {
+      const box = document.getElementById(`rk_${key}`);
+      box.className = `r-box ${r[key]}`;
+      document.getElementById(`rk_${key}_t`).textContent = r[key];
+      document.getElementById(`rk_${key}_s`).textContent = det;
+    };
+    setRisk("seguridad", `PSV:${vb.alivio_presion_abierto ? "ABIERTA" : "OK"} · AlV:${vb.alivio_vacio_activo ? "ACT" : "OK"}`);
+    setRisk("temperatura", `25m:${e1.TI_25m_c}° · 50m:${e1.TI_50m_c}° · 100m:${e1.TI_100m_c}°`);
+    setRisk("obstruccion", `ΔP100:${e1.DPT_100m_bar}b · ΔPFlt:${e2.DPT_filtros_bar}b`);
+    setRisk("rebalse", `LI-01:${p.nivel_tanque_choque_pct}% · Flash:${e3.LI_flash_pct}%`);
+    setRisk("vacio", `${e3.VAC_abs_mbar}mb · T_eb ${e3.TI_ebull_c}° · ${e3.LI_pierna_m}m`);
+
+    document.getElementById("i_pi").textContent = `${e0.PI_01_bar} → ${e0.PI_02_post_placa_bar}b`;
+    document.getElementById("i_psv").textContent = vb.alivio_presion_abierto ? `Abierta (${vb.caudal_alivio_lh} L/h)` : "Cerrada";
+    document.getElementById("i_p0").textContent = `${e0.caudal_purga_lh} L/h · ${e0.sst_salida_mgl}p`;
+
+    document.getElementById("i_tmid").textContent = `${e1.TI_25m_c} / ${e1.TI_50m_c} °C`;
+    document.getElementById("i_t100").textContent = `${e1.TI_100m_c} / ${vb.temp_mezcla_solar_c} °C`;
+    document.getElementById("i_dp100").textContent = `${e1.DPT_100m_bar}b · ${vb.caudal_bypass_solar_lh} L/h`;
+
+    document.getElementById("i_dpflt").textContent = `${e2.DPT_filtros_bar} bar`;
+    document.getElementById("i_bpsflt").textContent = `${vb.caudal_bypass_filtros_lh} L/h`;
+    document.getElementById("i_frack").textContent = `${e2.agua_fracking_lh} L/h`;
+
+    document.getElementById("i_vac").textContent = `${e3.VAC_abs_mbar}mb / ${e3.TI_ebull_c}°`;
+    document.getElementById("i_alv").textContent = `${vb.alivio_vacio_activo ? "ACT" : "OK"} · ${vb.caudal_bypass_vacio_lh} L/h`;
+    document.getElementById("i_fin").textContent = `${e3.FI_destilado_lh} / ${e3.FI_salmuera_lh} L/h`;
+
+    document.getElementById("i_b12").textContent = `${b.B01_carga_kw} / ${b.B02_solar_kw} kW`;
+    document.getElementById("i_b34").textContent = `${b.B03_recirc_vacio_kw} / ${b.B04_vacio_kw} kW`;
+    document.getElementById("i_btot").textContent = `${b.total_kw} kW`;
+
+    document.getElementById("s_in").textContent = `${e0.FI_01_lh} L/h · ${e0.PI_01_bar}b`;
+    document.getElementById("s_b01").textContent = `${b.B01_carga_kw} kW`;
+    document.getElementById("s_psv").textContent = vb.alivio_presion_abierto ? `${vb.caudal_alivio_lh} L/h` : "Cerrada";
+    document.getElementById("s_purga").textContent = `Purga ${e0.caudal_purga_lh} L/h`;
+    document.getElementById("s_b02").textContent = `${b.B02_solar_kw} kW`;
+    document.getElementById("s_bps_sol").textContent = `Bypass solar: ${vb.caudal_bypass_solar_lh} L/h`;
+    document.getElementById("s_t100").textContent = `${e1.TI_100m_c}°C`;
+    document.getElementById("s_dp100").textContent = `ΔP ${e1.DPT_100m_bar}b · TRH ${e1.trh_min}m`;
+    document.getElementById("s_bps_flt").textContent = `Byp filtros: ${vb.caudal_bypass_filtros_lh} L/h`;
+    document.getElementById("s_dpflt").textContent = `${e2.DPT_filtros_bar}b`;
+    document.getElementById("s_frack").textContent = `${e2.agua_fracking_lh} L/h`;
+    document.getElementById("s_b03").textContent = `${b.B03_recirc_vacio_kw} kW`;
+    document.getElementById("s_bps_vac").textContent = `Byp vac: ${vb.caudal_bypass_vacio_lh} L/h`;
+    document.getElementById("s_vac_p").textContent = `${e3.VAC_abs_mbar} mbar`;
+    document.getElementById("s_vac_t").textContent = `T_eb: ${e3.TI_ebull_c}°C`;
+    document.getElementById("s_alv_vac").textContent = vb.alivio_vacio_activo ? "Alivio: ACT" : "Alivio: OK";
+    document.getElementById("s_b04").textContent = `${b.B04_vacio_kw} kW`;
+    document.getElementById("s_pierna").textContent = `Col: ${e3.LI_pierna_m}m`;
+    document.getElementById("s_dest").textContent = `${e3.FI_destilado_lh} L/h`;
+    document.getElementById("s_salm").textContent = `${e3.FI_salmuera_lh} L/h`;
+
+    const box = document.getElementById("alarmas_box");
+    if (!data.alarmas.length) {
+      box.innerHTML = `<div class="al-row">[NORMAL] Sin alarmas activas.</div>`;
+    } else {
+      box.innerHTML = data.alarmas.map(a => `<div class="al-row ${a.nivel}">[${a.nivel} · ${a.area}] ${a.msg}</div>`).join("");
+    }
+
+    actualizarHistorial(data.alarmas);
+    if (hayRojoEnPantalla && sirenaHabilitada) {
+      emitirTuTuTuRojo();
+    }
+  }
+
+  async function actualizarSimulacion() {
+    const p = {};
+    sliderIds.forEach(id => p[id] = parseFloat(document.getElementById(id).value));
+    p.alivio_vacio_habilitado = document.getElementById("alivio_vacio_habilitado").checked;
+
+    document.getElementById("l_caudal").textContent = `${p.caudal_in_lh} L/h`;
+    document.getElementById("l_presion").textContent = `${p.presion_linea_bar.toFixed(1)} bar`;
+    document.getElementById("l_psv").textContent = `${p.setpoint_alivio_bar.toFixed(1)} bar`;
+    document.getElementById("l_temp").textContent = `${p.temp_in_c.toFixed(1)} °C`;
+    document.getElementById("l_sst").textContent = `${p.solidos_sst_mgl} mg/L`;
+    document.getElementById("l_aceite").textContent = `${p.aceite_in_mgl} mg/L`;
+    document.getElementById("l_sal").textContent = `${p.salinidad_in_mgl} mg/L`;
+    document.getElementById("l_niv0").textContent = `${p.nivel_tanque_choque_pct} %`;
+    document.getElementById("l_purga").textContent = `${p.apertura_purga_lodos} %`;
+    document.getElementById("l_rad").textContent = `${p.radiacion_wm2} W/m²`;
+    document.getElementById("l_vacio").textContent = `${p.presion_vacio_mbar} mbar`;
+    document.getElementById("l_psalm").textContent = `${p.purga_salmuera_pct} %`;
+    document.getElementById("l_xv1").textContent = `${p.llave_corte_ingreso_pct} %`;
+    document.getElementById("l_bps_sol").textContent = `${p.bypass_solar_pct} %`;
+    document.getElementById("l_bps_flt").textContent = `${p.bypass_filtros_pct} %`;
+    document.getElementById("l_bps_vac").textContent = `${p.bypass_vacio_pct} %`;
+
+    const localData = calcularLocal(p);
+    renderizar(localData, p);
+
+    if (window.location.protocol.startsWith("http")) {
+      try {
+        const res = await fetch("/api/simular", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(p)
+        });
+        if (res.ok) {
+          const apiData = await res.json();
+          renderizar(apiData, p);
+          document.getElementById("conn_status").textContent = "Backend Python conectado (/api/simular) · Gris técnico";
+          return;
+        }
+      } catch (_) {}
+    }
+    document.getElementById("conn_status").textContent = "Motor local activo · Gris técnico";
+  }
+
+  sliderIds.forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener("input", actualizarSimulacion);
+    el.addEventListener("change", actualizarSimulacion);
+  });
+  document.getElementById("alivio_vacio_habilitado").addEventListener("change", actualizarSimulacion);
+  window.addEventListener("DOMContentLoaded", actualizarSimulacion);
+</script>
+</body>
+</html>
