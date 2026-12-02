@@ -1,0 +1,256 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+import math
+
+app = FastAPI(title="Filtro de agua - Maximiliano Esteban Maidana")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class ParametrosEntrada(BaseModel):
+    caudal_in_lh: float = 2740.0
+    presion_linea_bar: float = 3.5
+    temp_in_c: float = 20.0
+    solidos_sst_mgl: float = 650.0
+    aceite_in_mgl: float = 800.0
+    salinidad_in_mgl: float = 45000.0
+    nivel_tanque_choque_pct: float = 55.0
+    apertura_purga_lodos: float = 50.0
+    radiacion_wm2: float = 800.0
+    presion_vacio_mbar: float = 250.0
+    purga_salmuera_pct: float = 50.0
+    llave_corte_ingreso_pct: float = 100.0
+    bypass_solar_pct: float = 0.0
+    bypass_filtros_pct: float = 0.0
+    bypass_vacio_pct: float = 0.0
+    setpoint_alivio_bar: float = 5.5
+    alivio_vacio_habilitado: bool = True
+
+def calcular_modelo(p: ParametrosEntrada):
+    rho = 1030.0
+    cp = 4.02
+    patm_mbar = 965.0
+
+    factor_corte = max(0.0, min(1.0, p.llave_corte_ingreso_pct / 100.0))
+    caudal_efectivo_lh = p.caudal_in_lh * factor_corte
+
+    b_solar = max(0.0, min(1.0, p.bypass_solar_pct / 100.0))
+    b_filtros = max(0.0, min(1.0, p.bypass_filtros_pct / 100.0))
+    b_vacio = max(0.0, min(1.0, p.bypass_vacio_pct / 100.0))
+
+    alivio_presion_abierto = p.presion_linea_bar > p.setpoint_alivio_bar
+    caudal_alivio_lh = (p.presion_linea_bar - p.setpoint_alivio_bar) * 180.0 if alivio_presion_abierto else 0.0
+    presion_operativa_bar = min(p.presion_linea_bar, p.setpoint_alivio_bar + 0.15) if alivio_presion_abierto else p.presion_linea_bar
+    caudal_a_choque_lh = max(0.0, caudal_efectivo_lh - caudal_alivio_lh)
+
+    presion_post_placa_bar = round(min(presion_operativa_bar, 0.35 + (caudal_a_choque_lh / 5000.0) * 0.45), 2)
+    eficiencia_choque = 0.60 + (p.apertura_purga_lodos / 100.0) * 0.25
+    lodos_purgados_kgh = round((caudal_a_choque_lh * p.solidos_sst_mgl / 1e6) * eficiencia_choque, 2)
+    caudal_purga_etapa0_lh = round((caudal_a_choque_lh * 0.006) * (0.5 + p.apertura_purga_lodos / 100.0), 1)
+    caudal_post_choque_lh = round(max(0.0, caudal_a_choque_lh - caudal_purga_etapa0_lh), 1)
+    sst_post_choque = round(p.solidos_sst_mgl * (1.0 - eficiencia_choque), 1)
+
+    caudal_bypass_solar_lh = round(caudal_post_choque_lh * b_solar, 1)
+    caudal_a_solar_lh = round(max(0.0, caudal_post_choque_lh - caudal_bypass_solar_lh), 1)
+
+    area_solar_m2 = 140.0
+    eficiencia_colector = 0.62
+    q_util_kw = (area_solar_m2 * (p.radiacion_wm2 / 1000.0)) * eficiencia_colector if caudal_a_solar_lh > 5.0 else 0.0
+    q_util_kjh = q_util_kw * 3600.0
+    masa_solar_kgh = max(1.0, (caudal_a_solar_lh / 1000.0) * rho)
+    delta_t1 = q_util_kjh / (masa_solar_kgh * cp) if caudal_a_solar_lh > 5.0 else 0.0
+    temp_salida_etapa1 = round(min(92.0, p.temp_in_c + delta_t1), 1)
+
+    temp_mezcla_solar = round(
+        ((caudal_a_solar_lh * temp_salida_etapa1) + (caudal_bypass_solar_lh * p.temp_in_c))
+        / max(1.0, caudal_post_choque_lh), 1
+    )
+
+    t_25m = round(p.temp_in_c + delta_t1 * 0.28, 1)
+    t_50m = round(p.temp_in_c + delta_t1 * 0.58, 1)
+    t_100m = temp_salida_etapa1
+
+    factor_obstruccion = (sst_post_choque / 1000.0) * 0.6 + max(0.0, (t_100m - 48.0) / 35.0)
+    carga_tubo_solar = caudal_a_solar_lh / 2740.0
+    dp_tubo_100m_bar = round(max(0.02, (0.12 + (carga_tubo_solar ** 1.8) * 0.15 + factor_obstruccion * 0.55) * (1.0 - 0.35 * b_solar)), 2)
+    trh_minutos = round((3230.0 / max(10.0, caudal_a_solar_lh)), 1) if caudal_a_solar_lh > 10.0 else 0.0
+
+    eficiencia_skimmer = 0.92 if t_100m >= 38.0 else 0.65
+    aceite_recuperado_lh = round((caudal_a_solar_lh * p.aceite_in_mgl / 1e6) * eficiencia_skimmer, 2)
+
+    caudal_bypass_filtros_lh = round(caudal_post_choque_lh * b_filtros, 1)
+    caudal_a_filtros_lh = round(max(0.0, caudal_post_choque_lh - caudal_bypass_filtros_lh - aceite_recuperado_lh), 1)
+    caudal_post_etapa2_lh = round(max(0.0, caudal_a_filtros_lh * 0.996 + caudal_bypass_filtros_lh), 1)
+
+    sst_salida_filtro = round(
+        ((caudal_a_filtros_lh * sst_post_choque * 0.03) + (caudal_bypass_filtros_lh * sst_post_choque))
+        / max(1.0, caudal_post_etapa2_lh), 1
+    )
+    carga_filtro = caudal_a_filtros_lh / 2700.0
+    dp_filtros_bar = round(max(0.02, (0.22 + carga_filtro * 0.25 + (sst_post_choque / 800.0) * 0.45) * (1.0 - 0.4 * b_filtros)), 2)
+
+    vacio_efectivo_mbar = max(180.0, p.presion_vacio_mbar) if (p.alivio_vacio_habilitado and p.presion_vacio_mbar < 180.0) else p.presion_vacio_mbar
+    alivio_vacio_activo = bool(p.alivio_vacio_habilitado and p.presion_vacio_mbar < 180.0)
+
+    mmhg = max(50.0, vacio_efectivo_mbar * 0.750062)
+    denom = 8.07131 - math.log10(mmhg)
+    t_sat_agua = (1730.63 / denom) - 233.426
+    bpe_salinidad = (p.salinidad_in_mgl / 45000.0) * 0.8
+    temp_ebullicion_real = round(t_sat_agua + bpe_salinidad, 1)
+
+    delta_p_pa = max(0.0, (patm_mbar - vacio_efectivo_mbar) * 100.0)
+    altura_pierna_m = round((delta_p_pa / (1000.0 * 9.81)) + 1.20, 2)
+
+    alim_total_posible_lh = min(1000.0, caudal_post_etapa2_lh * 0.38)
+    caudal_bypass_vacio_lh = round(alim_total_posible_lh * b_vacio, 1)
+    alim_vacio_lh = round(max(0.0, alim_total_posible_lh - caudal_bypass_vacio_lh), 1)
+    agua_fracking_lh = round(max(0.0, caudal_post_etapa2_lh - alim_total_posible_lh), 1)
+
+    factor_termico_vacio = min(1.0, p.radiacion_wm2 / 750.0) if alim_vacio_lh > 5.0 else 0.0
+    recuperacion_vacio = 0.50 * factor_termico_vacio
+    agua_destilada_lh = round(alim_vacio_lh * recuperacion_vacio, 1)
+    salmuera_rechazo_lh = round(max(0.0, alim_vacio_lh - agua_destilada_lh), 1)
+    salinidad_salmuera = round(p.salinidad_in_mgl / max(0.2, (1.0 - recuperacion_vacio)), 0)
+
+    factor_purga = 0.5 + (p.purga_salmuera_pct / 100.0)
+    nivel_flash_pct = round(min(100.0, max(10.0, 22.0 + (alim_vacio_lh / 1000.0) * 32.0 / factor_purga)), 1)
+    nivel_pulmon_pct = round(min(100.0, max(10.0, 18.0 + (salmuera_rechazo_lh / 800.0) * 35.0)), 1)
+
+    b01_carga_kw = round(3.0 * max(0.2, caudal_a_choque_lh / 2740.0) * factor_corte, 2) if factor_corte > 0 else 0.0
+    b02_solar_kw = round(2.2 * max(0.2, caudal_post_choque_lh / 2740.0), 2) if caudal_post_choque_lh > 5 else 0.0
+    b03_recirc_vacio_kw = round(4.5 * max(0.25, alim_vacio_lh / 1000.0), 2) if alim_vacio_lh > 5 else 0.0
+    b04_vacio_kw = round(2.2 * ((patm_mbar - vacio_efectivo_mbar) / 715.0), 2) if alim_vacio_lh > 5 else 0.0
+    potencia_bombas_total_kw = round(b01_carga_kw + b02_solar_kw + b03_recirc_vacio_kw + b04_vacio_kw, 2)
+
+    def estado_riesgo(cond_critica: bool, cond_alerta: bool):
+        if cond_critica:
+            return "CRÍTICO"
+        if cond_alerta:
+            return "ALERTA"
+        return "NORMAL"
+
+    falta_flasheo = (alim_vacio_lh > 5.0) and (t_100m < (temp_ebullicion_real - 2.0))
+
+    riesgos = {
+        "seguridad": estado_riesgo(
+            p.presion_linea_bar > 6.5 or (p.presion_vacio_mbar < 130.0 and not p.alivio_vacio_habilitado),
+            alivio_presion_abierto or alivio_vacio_activo or p.presion_linea_bar > 5.0 or (p.aceite_in_mgl > 1800 and vacio_efectivo_mbar < 200)
+        ),
+        "temperatura": estado_riesgo(
+            t_100m > 68.0 or (t_100m < 25.0 and caudal_a_solar_lh > 5.0),
+            t_100m > 50.0 or (t_100m < 38.0 and caudal_a_solar_lh > 5.0)
+        ),
+        "obstruccion": estado_riesgo(
+            dp_tubo_100m_bar > 0.75 or dp_filtros_bar > 0.85 or (sst_post_choque > 900 and p.apertura_purga_lodos < 35 and b_filtros < 0.3),
+            dp_tubo_100m_bar > 0.45 or dp_filtros_bar > 0.55 or sst_post_choque > 550
+        ),
+        "rebalse": estado_riesgo(
+            p.nivel_tanque_choque_pct > 90.0 or nivel_flash_pct > 92.0 or nivel_pulmon_pct > 92.0 or altura_pierna_m > 9.5,
+            p.nivel_tanque_choque_pct > 75.0 or nivel_flash_pct > 78.0 or nivel_pulmon_pct > 78.0 or altura_pierna_m > 8.7
+        ),
+        "vacio": estado_riesgo(
+            (p.presion_vacio_mbar < 130.0 and not p.alivio_vacio_habilitado) or altura_pierna_m > 9.5 or nivel_flash_pct > 95.0,
+            falta_flasheo or vacio_efectivo_mbar > 360.0 or altura_pierna_m > 8.7 or alivio_vacio_activo
+        )
+    }
+
+    alarmas = []
+    if alivio_presion_abierto:
+        alarmas.append({"area": "SEGURIDAD", "nivel": "ALERTA", "msg": f"PSV-01 abierta ({p.presion_linea_bar:.1f} bar > {p.setpoint_alivio_bar:.1f} bar): descarga {caudal_alivio_lh:.0f} L/h."})
+    if alivio_vacio_activo:
+        alarmas.append({"area": "VACÍO", "nivel": "ALERTA", "msg": f"Alivio de vacío activo ({p.presion_vacio_mbar:.0f} mbar limitado a {vacio_efectivo_mbar:.0f} mbar)."})
+    if riesgos["seguridad"] != "NORMAL" and not alivio_presion_abierto and not alivio_vacio_activo:
+        alarmas.append({"area": "SEGURIDAD", "nivel": riesgos["seguridad"], "msg": f"Presión {p.presion_linea_bar:.1f} bar / Vacío {vacio_efectivo_mbar:.0f} mbar fuera de rango seguro."})
+    if riesgos["temperatura"] != "NORMAL":
+        alarmas.append({"area": "TEMPERATURA", "nivel": riesgos["temperatura"], "msg": f"Perfil solar 25m/50m/100m: {t_25m}°C / {t_50m}°C / {t100m}°C (Mezcla {temp_mezcla_solar}°C)."})
+    if riesgos["obstruccion"] != "NORMAL":
+        alarmas.append({"area": "OBSTRUCCIÓN", "nivel": riesgos["obstruccion"], "msg": f"ΔP 100m {dp_tubo_100m_bar} bar / ΔP Filtros {dp_filtros_bar} bar / SST {sst_post_choque} ppm."})
+    if riesgos["rebalse"] != "NORMAL":
+        alarmas.append({"area": "REBALSE", "nivel": riesgos["rebalse"], "msg": f"Nivel choque {p.nivel_tanque_choque_pct:.0f}% / Flash {nivel_flash_pct:.0f}% / Pulmón {nivel_pulmon_pct:.0f}% / Col {altura_pierna_m} m."})
+    if riesgos["vacio"] != "NORMAL" and not alivio_vacio_activo:
+        alarmas.append({"area": "VACÍO", "nivel": riesgos["vacio"], "msg": f"Vacío {vacio_efectivo_mbar:.0f} mbar (T_eb {temp_ebullicion_real}°C vs TI-100m {t100m}°C) / Columna {altura_pierna_m} m."})
+
+    hay_critico = any(a["nivel"] == "CRÍTICO" for a in alarmas) or any(v == "CRÍTICO" for v in riesgos.values())
+    sev_max = "CRÍTICO" if hay_critico else ("ALERTA" if alarmas else "NORMAL")
+
+    return {
+        "bombas": {
+            "B01_carga_kw": b01_carga_kw,
+            "B02_solar_kw": b02_solar_kw,
+            "B03_recirc_vacio_kw": b03_recirc_vacio_kw,
+            "B04_vacio_kw": b04_vacio_kw,
+            "total_kw": potencia_bombas_total_kw
+        },
+        "valvulas_bypass": {
+            "caudal_alivio_lh": round(caudal_alivio_lh, 1),
+            "alivio_presion_abierto": alivio_presion_abierto,
+            "alivio_vacio_activo": alivio_vacio_activo,
+            "caudal_bypass_solar_lh": caudal_bypass_solar_lh,
+            "caudal_bypass_filtros_lh": caudal_bypass_filtros_lh,
+            "caudal_bypass_vacio_lh": caudal_bypass_vacio_lh,
+            "temp_mezcla_solar_c": temp_mezcla_solar
+        },
+        "instrumentos": {
+            "inicio_etapa0": {
+                "FI_01_lh": round(caudal_efectivo_lh, 1),
+                "PI_01_bar": presion_operativa_bar,
+                "PI_02_post_placa_bar": presion_post_placa_bar,
+                "TI_01_c": p.temp_in_c,
+                "LI_01_pct": p.nivel_tanque_choque_pct,
+                "lodos_purgados_kgh": lodos_purgados_kgh,
+                "caudal_purga_lh": caudal_purga_etapa0_lh,
+                "sst_salida_mgl": sst_post_choque,
+                "caudal_salida_lh": caudal_post_choque_lh
+            },
+            "linea_100m_etapa1": {
+                "TI_25m_c": t25,
+                "TI_50m_c": t50,
+                "TI_100m_c": t100,
+                "DPT_100m_bar": dp_tubo_100m_bar,
+                "FI_100m_lh": caudal_a_solar_lh,
+                "trh_min": trh_minutos,
+                "potencia_solar_kw": round(q_util_kw, 1),
+                "aceite_recuperado_lh": aceite_recuperado_lh
+            },
+            "intermedio_etapa2": {
+                "FI_02_lh": caudal_post_etapa2_lh,
+                "DPT_filtros_bar": dp_filtros_bar,
+                "sst_final_mgl": sst_salida_filtro,
+                "agua_fracking_lh": agua_fracking_lh
+            },
+            "final_vacio_etapa3": {
+                "VAC_abs_mbar": vacio_efectivo_mbar,
+                "TI_ebull_c": temp_ebullicion_real,
+                "LI_flash_pct": nivel_flash_pct,
+                "LI_pulmon_pct": nivel_pulmon_pct,
+                "LI_pierna_m": altura_pierna_m,
+                "FI_destilado_lh": agua_destilada_lh,
+                "FI_salmuera_lh": salmuera_rechazo_lh,
+                "salinidad_salmuera_mgl": salinidad_salmuera
+            }
+        },
+        "riesgos": riesgos,
+        "alarmas": alarmas,
+        "alarmas_activas_count": len(alarmas),
+        "severidad_maxima": sev_max,
+        "sonido_alerta": hay_critico
+    }
+
+@app.post("/api/simular")
+def simular_planta(p: ParametrosEntrada):
+    return calcular_modelo(p)
+
+@app.get("/", response_class=HTMLResponse)
+def servir_hmi():
+    with open("index.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)
